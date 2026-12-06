@@ -43,3 +43,7 @@ export async function getTransporterStatement(id: string): Promise<TransporterSt
 export function transporterStatementUrl(id: string, format: 'pdf' | 'xlsx'): string {
   return `/api/transporters/${id}/statement?format=${format}`;
 }
+
+export function transporterLedgerStatementUrl(id: string, format: 'pdf' | 'xlsx'): string {
+  return `/api/transporters/${id}/statement?type=ledger&format=${format}`;
+}

@@ -1,6 +1,11 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getTransporterStatement, transporterStatementUrl, transportersApi } from '../api/transporters';
+import {
+  getTransporterStatement,
+  transporterStatementUrl,
+  transporterLedgerStatementUrl,
+  transportersApi,
+} from '../api/transporters';
 
 function formatTotals(totals: Record<string, number>): string {
   const parts = Object.entries(totals)
@@ -34,12 +39,20 @@ export default function TransporterDetail() {
         {transporter.active ? 'Active' : 'Deactivated'}
       </p>
 
-      <div className="flex gap-3 mb-6">
-        <a href={transporterStatementUrl(transporter._id, 'pdf')} className="text-blue-600 underline text-sm">
-          Export PDF
+      <div className="flex flex-wrap gap-x-4 gap-y-2 mb-6 text-sm">
+        <span className="text-gray-400">Summary:</span>
+        <a href={transporterStatementUrl(transporter._id, 'pdf')} className="text-blue-600 underline">
+          PDF
         </a>
-        <a href={transporterStatementUrl(transporter._id, 'xlsx')} className="text-blue-600 underline text-sm">
-          Export Excel
+        <a href={transporterStatementUrl(transporter._id, 'xlsx')} className="text-blue-600 underline">
+          Excel
+        </a>
+        <span className="text-gray-400 ml-2">Debit/Credit:</span>
+        <a href={transporterLedgerStatementUrl(transporter._id, 'pdf')} className="text-blue-600 underline">
+          PDF
+        </a>
+        <a href={transporterLedgerStatementUrl(transporter._id, 'xlsx')} className="text-blue-600 underline">
+          Excel
         </a>
       </div>
 

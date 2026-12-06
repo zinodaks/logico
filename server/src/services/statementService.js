@@ -186,6 +186,88 @@ export async function buildFileStatementData(fileId) {
   return { file, currency: file.sellingPrice.currency, rows, totalDebit, totalCredit, balanceDue };
 }
 
+/**
+ * A transporter's debit/credit ledger: every file's transport cost as a debit
+ * (the amount due, labelled with the BL number) and every payment made to the
+ * transporter as a credit, interleaved oldest-first by date. Each day that has
+ * payments carries a per-currency subtotal of that day's credits, and the
+ * statement closes with grand totals and the balance still owed. Currencies are
+ * never summed together — USD and CDF are kept apart, as in the other statements.
+ */
+export async function buildTransporterLedgerData(transporterId) {
+  const transporter = await Transporter.findById(transporterId);
+  if (!transporter) return null;
+
+  const objectId = new mongoose.Types.ObjectId(transporterId);
+  const files = await ShipmentFile.find(
+    { transporter: transporterId },
+    '_id blNumber transportCost createdAt',
+  );
+  const blByFile = new Map(files.map((f) => [f._id.toString(), f.blNumber]));
+
+  const payments = await Payment.find({ transporter: objectId, direction: 'transporter_payment' })
+    .populate('paymentType', 'name')
+    .sort({ date: 1 });
+
+  const entries = [];
+  for (const f of files) {
+    entries.push({
+      date: f.createdAt,
+      kind: 'debit',
+      blNumber: f.blNumber,
+      description: 'Transport cost',
+      amount: f.transportCost.amount,
+      currency: f.transportCost.currency,
+    });
+  }
+  for (const p of payments) {
+    entries.push({
+      date: p.date,
+      kind: 'credit',
+      blNumber: p.file ? (blByFile.get(p.file.toString()) ?? '') : '',
+      description: p.paymentType?.name ?? 'Payment',
+      amount: p.amount,
+      currency: p.currency,
+    });
+  }
+
+  // Oldest first. On a date tie, a debit sorts before a credit so a file's cost
+  // reads above any payment entered at the same moment.
+  entries.sort((a, b) => {
+    const diff = new Date(a.date) - new Date(b.date);
+    if (diff !== 0) return diff;
+    if (a.kind === b.kind) return 0;
+    return a.kind === 'debit' ? -1 : 1;
+  });
+
+  const groups = [];
+  const totalDebit = {};
+  const totalCredit = {};
+  let current = null;
+
+  for (const e of entries) {
+    const dayLabel = formatDate(e.date);
+    if (!current || current.dateLabel !== dayLabel) {
+      current = { dateLabel: dayLabel, date: e.date, rows: [], creditTotals: {}, hasCredit: false };
+      groups.push(current);
+    }
+    current.rows.push(e);
+    if (e.kind === 'debit') {
+      addToTotals(totalDebit, e.currency, e.amount);
+    } else {
+      addToTotals(totalCredit, e.currency, e.amount);
+      addToTotals(current.creditTotals, e.currency, e.amount);
+      current.hasCredit = true;
+    }
+  }
+
+  const balanceOwed = {};
+  for (const [currency, amount] of Object.entries(totalDebit)) addToTotals(balanceOwed, currency, amount);
+  for (const [currency, amount] of Object.entries(totalCredit)) addToTotals(balanceOwed, currency, -amount);
+
+  return { transporter, groups, totalDebit, totalCredit, balanceOwed };
+}
+
 export async function buildTransporterStatementData(transporterId) {
   const transporter = await Transporter.findById(transporterId);
   if (!transporter) return null;

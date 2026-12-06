@@ -4,10 +4,15 @@ import { buildSimpleCrudController } from '../utils/simpleCrud.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../middleware/errorHandler.js';
-import { buildTransporterStatementData } from '../services/statementService.js';
+import {
+  buildTransporterStatementData,
+  buildTransporterLedgerData,
+} from '../services/statementService.js';
 import {
   streamTransporterStatementPdf,
   streamTransporterStatementXlsx,
+  streamTransporterLedgerPdf,
+  streamTransporterLedgerXlsx,
 } from '../services/exportService.js';
 
 const controller = buildSimpleCrudController(Transporter, ['name', 'fixedTransportCost', 'currency']);
@@ -23,6 +28,17 @@ transportersRouter.delete('/:id', asyncHandler(controller.remove));
 transportersRouter.get(
   '/:id/statement',
   asyncHandler(async (req, res) => {
+    if (req.query.type === 'ledger') {
+      const data = await buildTransporterLedgerData(req.params.id);
+      if (!data) throw new ApiError(404, 'Transporter not found');
+      if (req.query.format === 'xlsx') {
+        await streamTransporterLedgerXlsx(res, data);
+      } else {
+        streamTransporterLedgerPdf(res, data);
+      }
+      return;
+    }
+
     const data = await buildTransporterStatementData(req.params.id);
     if (!data) throw new ApiError(404, 'Transporter not found');
 

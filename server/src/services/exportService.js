@@ -314,6 +314,120 @@ export async function streamFileStatementXlsx(res, { file, currency, rows, total
   res.end();
 }
 
+const TRANSPORTER_LEDGER_COLUMNS = [
+  { label: 'Date', x: 50 },
+  { label: 'BL Number', x: 125 },
+  { label: 'Description', x: 230 },
+  { label: 'Debit', x: 375 },
+  { label: 'Credit', x: 465 },
+];
+
+export function streamTransporterLedgerPdf(res, { transporter, groups, totalDebit, totalCredit, balanceOwed }) {
+  const doc = new PDFDocument({ margin: 50 });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="ledger-${transporter.name}.pdf"`);
+  doc.pipe(res);
+
+  doc.fontSize(18).text('Transporter Statement', { align: 'center' });
+  doc.moveDown();
+  doc.fontSize(12).text(`Transporter: ${transporter.name}`);
+  doc.moveDown();
+
+  doc.fontSize(10);
+
+  function drawHeader() {
+    doc.font('Helvetica-Bold').fontSize(10);
+    const headerY = doc.y;
+    for (const col of TRANSPORTER_LEDGER_COLUMNS) {
+      doc.text(col.label, col.x, headerY);
+    }
+    doc.font('Helvetica');
+    doc.moveDown();
+    doc.moveTo(TABLE_LEFT, doc.y).lineTo(TABLE_RIGHT, doc.y).stroke();
+    doc.moveDown(0.3);
+  }
+
+  drawHeader();
+  const rowHeight = doc.currentLineHeight(true) + 4;
+
+  if (groups.length === 0) {
+    doc.text('No files or payments recorded.', TABLE_LEFT, doc.y + 4);
+    doc.moveDown();
+  }
+
+  const [C_DATE, C_BL, C_DESC, C_DEBIT, C_CREDIT] = TRANSPORTER_LEDGER_COLUMNS;
+
+  for (const group of groups) {
+    for (const row of group.rows) {
+      ensureSpace(doc, rowHeight, drawHeader);
+      const y = doc.y + 4;
+      doc.font('Helvetica').fontSize(10).fillColor('black');
+      doc.text(formatDate(row.date), C_DATE.x, y);
+      doc.text(row.blNumber, C_BL.x, y);
+      doc.text(row.description, C_DESC.x, y);
+      doc.text(row.kind === 'debit' ? `${formatMoney(row.amount)} ${row.currency}` : '', C_DEBIT.x, y);
+      doc.text(row.kind === 'credit' ? `${formatMoney(row.amount)} ${row.currency}` : '', C_CREDIT.x, y);
+      doc.moveDown();
+    }
+    if (group.hasCredit) {
+      ensureSpace(doc, rowHeight, drawHeader);
+      const totalY = doc.y + 4;
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('black');
+      doc.text(`Credit total ${group.dateLabel}`, C_DESC.x, totalY);
+      doc.text(currencyTotalsLine(group.creditTotals), C_CREDIT.x, totalY);
+      doc.font('Helvetica').fontSize(10);
+      doc.moveDown(0.3);
+      doc.moveTo(TABLE_LEFT, doc.y).lineTo(TABLE_RIGHT, doc.y).stroke();
+      doc.moveDown(0.4);
+    }
+  }
+
+  doc.moveDown(0.5);
+  doc.fontSize(11).text(`Total amount due: ${currencyTotalsLine(totalDebit)}`);
+  doc.text(`Total paid: ${currencyTotalsLine(totalCredit)}`);
+  doc.font('Helvetica-Bold').text(`Balance owed: ${currencyTotalsLine(balanceOwed)}`);
+  doc.font('Helvetica');
+
+  doc.end();
+}
+
+export async function streamTransporterLedgerXlsx(res, { transporter, groups, totalDebit, totalCredit, balanceOwed }) {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Statement');
+
+  sheet.addRow([`Transporter Statement — ${transporter.name}`]);
+  sheet.addRow([]);
+  sheet.addRow(['Date', 'BL Number', 'Description', 'Debit', 'Credit', 'Currency']);
+
+  for (const group of groups) {
+    for (const row of group.rows) {
+      sheet.addRow([
+        formatDate(row.date),
+        row.blNumber,
+        row.description,
+        row.kind === 'debit' ? row.amount : '',
+        row.kind === 'credit' ? row.amount : '',
+        row.currency,
+      ]);
+    }
+    if (group.hasCredit) {
+      const totalRow = sheet.addRow(['', '', `Credit total ${group.dateLabel}`, '', currencyTotalsLine(group.creditTotals)]);
+      totalRow.font = { bold: true };
+    }
+  }
+
+  sheet.addRow([]);
+  sheet.addRow(['Total amount due', currencyTotalsLine(totalDebit)]);
+  sheet.addRow(['Total paid', currencyTotalsLine(totalCredit)]);
+  const balanceRow = sheet.addRow(['Balance owed', currencyTotalsLine(balanceOwed)]);
+  balanceRow.font = { bold: true };
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="ledger-${transporter.name}.xlsx"`);
+  await workbook.xlsx.write(res);
+  res.end();
+}
+
 export function streamTransporterStatementPdf(res, { transporter, rows, totals }) {
   const doc = new PDFDocument({ margin: 50 });
   res.setHeader('Content-Type', 'application/pdf');
