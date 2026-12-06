@@ -67,3 +67,7 @@ export function clientDocumentsZipUrl(id: string): string {
 export function clientStatementUrl(id: string, format: 'pdf' | 'xlsx', detailed = false): string {
   return `/api/clients/${id}/statement?format=${format}${detailed ? '&detailed=true' : ''}`;
 }
+
+export function clientReceiptsStatementUrl(id: string, format: 'pdf' | 'xlsx'): string {
+  return `/api/clients/${id}/statement?type=receipts&format=${format}`;
+}

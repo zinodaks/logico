@@ -3,6 +3,7 @@ import { ShipmentFile } from '../models/ShipmentFile.js';
 import { Payment } from '../models/Payment.js';
 import { Client } from '../models/Client.js';
 import { Transporter } from '../models/Transporter.js';
+import { formatDate } from '../utils/formatDate.js';
 
 function addToTotals(totals, currency, amount) {
   totals[currency] = (totals[currency] ?? 0) + amount;
@@ -100,6 +101,53 @@ export async function buildClientStatementData(clientId, { detailed = false } = 
   }
 
   return { client, rows, totals };
+}
+
+/**
+ * A flat receipts log for a client: every client payment, newest date first,
+ * with the file (BL number) it was allocated to and the receipt type. Receipts
+ * are grouped by calendar day, and each day carries a per-currency subtotal of
+ * what was collected that day (a single collection is often split across
+ * several files on the same date). Currencies are kept separate — USD and CDF
+ * are never summed together — matching the other statements.
+ */
+export async function buildClientReceiptsStatementData(clientId) {
+  const client = await Client.findById(clientId);
+  if (!client) return null;
+
+  const files = await ShipmentFile.find({ client: clientId }, '_id blNumber');
+  const fileIds = files.map((f) => f._id);
+  const blByFile = new Map(files.map((f) => [f._id.toString(), f.blNumber]));
+
+  const payments = await Payment.find({ file: { $in: fileIds }, direction: 'client_payment' })
+    .populate('paymentType', 'name')
+    .sort({ date: -1 });
+
+  // Build newest-first day groups. Because the query is sorted by descending
+  // timestamp, all receipts sharing a calendar day are already adjacent, so a
+  // single pass can close one group and open the next whenever the day changes.
+  const groups = [];
+  const grandTotals = {};
+  let current = null;
+
+  for (const p of payments) {
+    const dayLabel = formatDate(p.date);
+    if (!current || current.dateLabel !== dayLabel) {
+      current = { dateLabel: dayLabel, date: p.date, rows: [], totals: {} };
+      groups.push(current);
+    }
+    current.rows.push({
+      date: p.date,
+      amount: p.amount,
+      currency: p.currency,
+      blNumber: blByFile.get(p.file.toString()) ?? '',
+      receiptType: p.paymentType?.name ?? 'Receipt',
+    });
+    addToTotals(current.totals, p.currency, p.amount);
+    addToTotals(grandTotals, p.currency, p.amount);
+  }
+
+  return { client, groups, grandTotals };
 }
 
 /**

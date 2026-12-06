@@ -5,6 +5,7 @@ import {
   clientDocumentDownloadUrl,
   clientDocumentsZipUrl,
   clientStatementUrl,
+  clientReceiptsStatementUrl,
   deleteClientDocument,
   getClient,
   updateClient,
@@ -231,6 +232,26 @@ export default function ClientDetail() {
                 className="bg-gray-200 text-gray-800 px-4 py-2 rounded hover:bg-gray-300"
               >
                 Download Detailed Excel
+              </a>
+            </div>
+          </div>
+          <div>
+            <p className="text-gray-500 mb-4">
+              Receipts statement — every payment collected, newest date first, with the allocated file and receipt
+              type, plus a daily total.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <a
+                href={clientReceiptsStatementUrl(client._id, 'pdf')}
+                className="bg-gray-900 text-white px-4 py-2 rounded hover:bg-gray-800"
+              >
+                Download Receipts PDF
+              </a>
+              <a
+                href={clientReceiptsStatementUrl(client._id, 'xlsx')}
+                className="bg-gray-200 text-gray-800 px-4 py-2 rounded hover:bg-gray-300"
+              >
+                Download Receipts Excel
               </a>
             </div>
           </div>

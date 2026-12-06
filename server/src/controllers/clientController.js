@@ -2,8 +2,13 @@ import { randomUUID } from 'crypto';
 import archiver from 'archiver';
 import { Client } from '../models/Client.js';
 import { uploadObject, deleteObject, getPresignedDownloadUrl, getObjectStream } from '../services/s3Service.js';
-import { buildClientStatementData } from '../services/statementService.js';
-import { streamClientStatementPdf, streamClientStatementXlsx } from '../services/exportService.js';
+import { buildClientStatementData, buildClientReceiptsStatementData } from '../services/statementService.js';
+import {
+  streamClientStatementPdf,
+  streamClientStatementXlsx,
+  streamClientReceiptsStatementPdf,
+  streamClientReceiptsStatementXlsx,
+} from '../services/exportService.js';
 import { ApiError } from '../middleware/errorHandler.js';
 
 const CLIENT_FIELDS = ['name', 'address', 'rccm', 'identificationNationale', 'nif'];
@@ -114,11 +119,24 @@ export async function downloadAllDocuments(req, res) {
 }
 
 export async function getClientStatement(req, res) {
+  const isXlsx = req.query.format === 'xlsx';
+
+  if (req.query.type === 'receipts') {
+    const data = await buildClientReceiptsStatementData(req.params.id);
+    if (!data) throw new ApiError(404, 'Client not found');
+    if (isXlsx) {
+      await streamClientReceiptsStatementXlsx(res, data);
+    } else {
+      streamClientReceiptsStatementPdf(res, data);
+    }
+    return;
+  }
+
   const detailed = req.query.detailed === 'true';
   const data = await buildClientStatementData(req.params.id, { detailed });
   if (!data) throw new ApiError(404, 'Client not found');
 
-  if (req.query.format === 'xlsx') {
+  if (isXlsx) {
     await streamClientStatementXlsx(res, data);
   } else {
     streamClientStatementPdf(res, data);

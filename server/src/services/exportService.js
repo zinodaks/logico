@@ -155,6 +155,105 @@ export async function streamClientStatementXlsx(res, { client, rows, totals }) {
   res.end();
 }
 
+const RECEIPT_COLUMNS = [
+  { label: 'Date', x: 50 },
+  { label: 'Amount Collected', x: 170 },
+  { label: 'BL Number', x: 320 },
+  { label: 'Receipt Type', x: 430 },
+];
+
+export function streamClientReceiptsStatementPdf(res, { client, groups, grandTotals }) {
+  const doc = new PDFDocument({ margin: 50 });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="receipts-${client.name}.pdf"`);
+  doc.pipe(res);
+
+  doc.fontSize(18).text('Client Receipts Statement', { align: 'center' });
+  doc.moveDown();
+  doc.fontSize(12).text(`Client: ${client.name}`);
+  doc.text(`Address: ${client.address}`);
+  if (client.rccm) doc.text(`RCCM: ${client.rccm}`);
+  doc.moveDown();
+
+  doc.fontSize(10);
+
+  function drawHeader() {
+    doc.font('Helvetica-Bold').fontSize(10);
+    const headerY = doc.y;
+    for (const col of RECEIPT_COLUMNS) {
+      doc.text(col.label, col.x, headerY);
+    }
+    doc.font('Helvetica');
+    doc.moveDown();
+    doc.moveTo(TABLE_LEFT, doc.y).lineTo(TABLE_RIGHT, doc.y).stroke();
+    doc.moveDown(0.3);
+  }
+
+  drawHeader();
+  const rowHeight = doc.currentLineHeight(true) + 4;
+
+  if (groups.length === 0) {
+    doc.text('No receipts recorded.', TABLE_LEFT, doc.y + 4);
+    doc.moveDown();
+  }
+
+  for (const group of groups) {
+    for (const row of group.rows) {
+      ensureSpace(doc, rowHeight, drawHeader);
+      const y = doc.y + 4;
+      doc.font('Helvetica').fontSize(10).fillColor('black');
+      doc.text(formatDate(row.date), RECEIPT_COLUMNS[0].x, y);
+      doc.text(`${formatMoney(row.amount)} ${row.currency}`, RECEIPT_COLUMNS[1].x, y);
+      doc.text(row.blNumber, RECEIPT_COLUMNS[2].x, y);
+      doc.text(row.receiptType, RECEIPT_COLUMNS[3].x, y);
+      doc.moveDown();
+    }
+    // Per-currency subtotal for the day, set off in bold.
+    ensureSpace(doc, rowHeight, drawHeader);
+    const totalY = doc.y + 4;
+    doc.font('Helvetica-Bold').fontSize(10).fillColor('black');
+    doc.text(`Total ${group.dateLabel}`, RECEIPT_COLUMNS[0].x, totalY);
+    doc.text(currencyTotalsLine(group.totals), RECEIPT_COLUMNS[1].x, totalY);
+    doc.font('Helvetica');
+    doc.moveDown(0.3);
+    doc.moveTo(TABLE_LEFT, doc.y).lineTo(TABLE_RIGHT, doc.y).stroke();
+    doc.moveDown(0.5);
+  }
+
+  doc.moveDown(0.5);
+  doc.font('Helvetica-Bold').fontSize(11).text(`Total collected: ${currencyTotalsLine(grandTotals)}`);
+  doc.font('Helvetica');
+
+  doc.end();
+}
+
+export async function streamClientReceiptsStatementXlsx(res, { client, groups, grandTotals }) {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Receipts');
+
+  sheet.addRow([`Client Receipts Statement — ${client.name}`]);
+  sheet.addRow([`Address: ${client.address}`]);
+  sheet.addRow([]);
+  sheet.addRow(['Date', 'Amount Collected', 'BL Number', 'Receipt Type', 'Currency']);
+
+  for (const group of groups) {
+    for (const row of group.rows) {
+      sheet.addRow([formatDate(row.date), row.amount, row.blNumber, row.receiptType, row.currency]);
+    }
+    const totalRow = sheet.addRow([`Total ${group.dateLabel}`, currencyTotalsLine(group.totals)]);
+    totalRow.font = { bold: true };
+  }
+
+  sheet.addRow([]);
+  const grandRow = sheet.addRow(['Total collected', currencyTotalsLine(grandTotals)]);
+  grandRow.font = { bold: true };
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="receipts-${client.name}.xlsx"`);
+  await workbook.xlsx.write(res);
+  res.end();
+}
+
 export function streamFileStatementPdf(res, { file, currency, rows, totalDebit, totalCredit, balanceDue }) {
   const doc = new PDFDocument({ margin: 50 });
   res.setHeader('Content-Type', 'application/pdf');
